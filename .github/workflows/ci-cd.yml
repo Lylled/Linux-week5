@@ -18,3 +18,30 @@ jobs:
         run: ruff check .
       - name: Tests
         run: pytest -q
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up SSH key and known_hosts
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DEPLOY_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          echo "${{ secrets.KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Copy code to server
+        run: rsync -az --delete --exclude .git ./ deploy@${{ secrets.SERVER_HOST }}:release/
+      - name: Run deployment script
+        run: ssh deploy@${{ secrets.SERVER_HOST }} "sudo /usr/local/sbin/viikko5-deploy ${{ github.sha }}"
+      - name: Verify public health endpoint
+        run: |
+          for i in $(seq 1 20); do
+            got=$(curl -fsS http://${{ secrets.SERVER_HOST }}/viikko5/health || true)
+            echo "$got"
+            echo "$got" | grep -q "${{ github.sha }}" && exit 0
+            sleep 3
+          done
+          echo "New version is not responding"
+          exit 1
