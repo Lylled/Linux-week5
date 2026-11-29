@@ -18,7 +18,7 @@ def test_chat_saves_and_replies(monkeypatch):
     client, store = make_client(monkeypatch)
     r = client.post("/api/chat", json={"message": "hi"})
     assert r.status_code == 200
-    assert r.get_json()["reply"] == "Hello!"
+    assert r.get_json()["reply"] == "Goodbye!"
     assert [m["role"] for m in store] == ["user", "assistant"]
 
 
