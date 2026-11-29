@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Week 5 – LLM chat</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<main>
+  <h1>LLM chat</h1>
+  <p class="info">Model: gemma3:1b, running locally on this server.</p>
+  <div id="messages">
+    {% for m in history %}
+      <div class="msg {{ m.role }}">{{ m.content }}</div>
+    {% endfor %}
+  </div>
+  <form id="chat-form" data-url="{{ url_for('chat') }}">
+    <input id="message" autocomplete="off" placeholder="Write a message" required>
+    <button type="submit">Send</button>
+  </form>
+  <p><a href="{{ url_for('docs') }}">Documentation</a></p>
+</main>
+<script src="{{ url_for('static', filename='chat.js') }}"></script>
+</body>
+</html>

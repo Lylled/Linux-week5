@@ -1,0 +1,19 @@
+[Unit]
+Description=Week 5 LLM chat (Flask + Gunicorn)
+After=network.target mariadb.service ollama.service
+Wants=mariadb.service ollama.service
+
+[Service]
+User=viikko5
+Group=viikko5
+WorkingDirectory=/opt/viikko5/app
+EnvironmentFile=/etc/viikko5/viikko5.env
+ExecStart=/opt/viikko5/venv/bin/gunicorn --workers 2 --timeout 180 --bind 127.0.0.1:8005 app:app
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
