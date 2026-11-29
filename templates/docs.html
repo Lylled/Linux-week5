@@ -5,11 +5,146 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Week 5 – Documentation</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <style>
+    pre { background: #fff; padding: .8rem; border-radius: 6px; overflow-x: auto; font-size: .85rem; }
+  </style>
 </head>
 <body>
 <main>
   <h1>Week 5 documentation</h1>
   <p><a href="{{ url_for('index') }}">Back to chat</a></p>
+
+  <h2>Links</h2>
+  <ul>
+    <li>Chat: <a href="http://195.148.22.160/viikko5/">http://195.148.22.160/viikko5/</a></li>
+    <li>Repository: <a href="https://github.com/Lylled/Linux-week5">https://github.com/Lylled/Linux-week5</a></li>
+    <li>Failed test run (deploy skipped): <a href="https://github.com/Lylled/Linux-week5/actions/runs/46309592214">link</a></li>
+  </ul>
+
+  <h2>How a request goes through the server</h2>
+<pre>
+Browser -> Nginx (port 80, /viikko5/)
+        -> Gunicorn + Flask (127.0.0.1:8005)
+        -> Ollama gemma3:1b (127.0.0.1:11434) and MariaDB (database viikko5)
+</pre>
+  <p>Nginx removes the /viikko5 part from the path and sends it in a header, so Flask
+  can still build the right links. Each browser gets a session cookie with its own
+  conversation ID, and the messages are saved in MariaDB with that ID.</p>
+
+  <h2>Pipeline</h2>
+  <ul>
+    <li>Pull requests and all pushes: ruff and pytest. The tests use mocks instead of
+    the real model and database.</li>
+    <li>Push to main: if the tests pass, the deploy job copies the code to the server
+    with rsync and runs the deploy script with the commit SHA. The deploy job has
+    <code>needs: test</code>, so it is skipped if the tests fail.</li>
+    <li>The deploy script installs the requirements, updates the database table,
+    copies the Nginx and systemd files, tests Nginx with <code>nginx -t</code> before
+    reloading and restarts only the viikko5 service.</li>
+    <li>Checking the deployment: the script and the workflow both check that
+    /viikko5/health returns the new commit SHA. If not, the workflow fails.</li>
+  </ul>
+
+  <h2>Users, permissions and secrets</h2>
+  <ul>
+    <li><b>viikko5</b>: system user without login, runs the app via systemd.</li>
+    <li><b>deploy</b>: used by GitHub Actions. Only SSH key login, and sudo is limited
+    to one root-owned script (/usr/local/sbin/viikko5-deploy).</li>
+    <li><b>Database user viikko5@localhost</b>: only SELECT and INSERT on the viikko5
+    database.</li>
+    <li>The app code in /opt/viikko5/app is owned by root, so the service can read but
+    not change it.</li>
+    <li>The database password and secret key are in /etc/viikko5/viikko5.env
+    (root:viikko5, 640). It is not in GitHub.</li>
+    <li>GitHub secrets: DEPLOY_KEY (a separate key just for Actions), KNOWN_HOSTS and
+    SERVER_HOST.</li>
+  </ul>
+  <p>Port 22 was already open to everyone in my cPouta security group, which is needed
+  because GitHub's IP addresses change. The risk is that bots can try to log in, but
+  password login is disabled and only keys work. Ports 8005 and 11434 are not open and
+  the services only listen on 127.0.0.1.</p>
+
+  <h2>Nginx</h2>
+  <p>I added one line <code>include snippets/viikko5.conf;</code> to my existing default
+  site, after the /viikko2/ block. The deployment only changes that snippet file, so
+  the Week 2 and Week 3 pages keep working.</p>
+
+  <h2>Model and resources</h2>
+  <p>I chose gemma3:1b (806 MB). The server has 7.6 GiB of memory and a 77 GB disk with
+  only 8.5 % used, so I didn't need swap. With the model loaded it uses about 880 MB
+  and runs on CPU. Replies take a couple of seconds.</p>
+
+  <h2>Week 4 replication</h2>
+  <p>The chat database is not replicated to server B. My replication filter on B only
+  includes the Week 2 database, and the chat history isn't important enough to need a
+  copy. B is also read-only, so the chat couldn't run there.</p>
+
+  <h2>Test results</h2>
+  <ul>
+    <li>/viikko5/ is public and the model replies: works</li>
+    <li>Conversation stays after reload, private window starts empty: works</li>
+    <li>Ports 11434 and 8005 don't respond from the internet: works</li>
+    <li>Two or more automatic deployments, /health shows the new SHA: works (see Actions tab)</li>
+    <li>Failing test blocks deployment: works (link above)</li>
+    <li>After reboot everything starts by itself: works</li>
+    <li>Week 2 and Week 3 pages still work: works</li>
+  </ul>
+
+  <h2>Server output</h2>
+<pre>
+$ systemctl status viikko5 --no-pager
+● viikko5.service - Week 5 LLM chat (Flask + Gunicorn)
+     Loaded: loaded (/etc/systemd/system/viikko5.service; enabled; preset: enabled)
+     Active: active (running) since Sun 2026-11-29 23:02:31 EET
+
+$ systemctl show viikko5 -p User -p Group
+User=viikko5
+Group=viikko5
+
+$ ls -l /opt/viikko5/
+drwxr-xr-x 5 root root 4096 Nov 29 23:02 app
+drwxr-xr-x 5 root root 4096 Nov 29 22:39 venv
+
+$ ls -l /etc/viikko5/viikko5.env
+-rw-r----- 1 root viikko5 228 Nov 29 21:45 /etc/viikko5/viikko5.env
+
+$ sudo mariadb -e "SHOW GRANTS FOR 'viikko5'@'localhost';"
+GRANT USAGE ON *.* TO `viikko5`@`localhost` IDENTIFIED BY PASSWORD '(removed)'
+GRANT SELECT, INSERT ON `viikko5`.* TO `viikko5`@`localhost`
+
+$ ollama list
+NAME         ID              SIZE      MODIFIED
+gemma3:1b    97558784bdc9    806 MB    About an hour ago
+
+$ free -h   (model loaded)
+               total        used        free      shared  buff/cache   available
+Mem:           7.6Gi       1.5Gi       4.9Gi       4.1Mi       1.3Gi       6.0Gi
+Swap:             0B          0B          0B
+
+$ ollama ps
+NAME         ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL
+gemma3:1b    97558784bdc9    883 MB    100% CPU     4096       llamacpp    4 minutes
+
+$ sudo ss -ltnp   (relevant lines)
+LISTEN 0 4096 127.0.0.1:11434 0.0.0.0:* users:(("ollama",...))
+LISTEN 0 2048 127.0.0.1:8005  0.0.0.0:* users:(("gunicorn",...))
+LISTEN 0 511  0.0.0.0:80      0.0.0.0:* users:(("nginx",...))
+
+$ uptime; systemctl is-active ollama viikko5 nginx mariadb   (after reboot)
+ 23:10:00 up 1 min
+active
+active
+active
+active
+</pre>
+
+  <h2>Something I learned</h2>
+  <p>My first deployment failed because I had put the include line inside the
+  /viikko2/ location block by mistake. Nginx didn't complain at first because the
+  snippet file was still empty. The deploy script ran <code>nginx -t</code>, noticed
+  the error and put the old file back, so nothing broke. I moved the line after the
+  block and it worked. I learned that it's really useful to test the Nginx config
+  before reloading it.</p>
 </main>
 </body>
 </html>
